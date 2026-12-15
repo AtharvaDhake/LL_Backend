@@ -5,6 +5,24 @@ const { protect } = require("../middleware/authMiddleware");
 
 const router = express.Router();
 
+// Require a matching signed-in user when accessing an account cart.
+router.all("/", (req, res, next) => {
+  const { userId, userid, guestId } = req.method === "GET" ? req.query : req.body;
+  const owner = userId || userid;
+  if (owner) {
+    return protect(req, res, () => {
+      if (String(req.user._id) !== owner) {
+        return res.status(403).json({ message: "Cart owner mismatch" });
+      }
+      next();
+    });
+  }
+  if (typeof guestId !== "string" || !guestId) {
+    return res.status(400).json({ message: "Missing cart ID" });
+  }
+  next();
+});
+
 // Helper function to get a cart by user Id or guest ID
 const getCart = async (userId, guestId) => {
   if (userId) {
@@ -21,7 +39,10 @@ const getCart = async (userId, guestId) => {
 router.post("/", async (req, res) => {
   // Destructure the request body
   const { productId, guestId, userId } = req.body;
-  const quantity = req.body.quantity ? parseInt(req.body.quantity) : 1;
+  const quantity = Number(req.body.quantity ?? 1);
+  if (!Number.isSafeInteger(quantity) || quantity < 1) {
+    return res.status(400).json({ message: "Invalid quantity" });
+  }
 
   try {
     const product = await Product.findById(productId);
@@ -32,6 +53,11 @@ router.post("/", async (req, res) => {
 
     // Determine if the user is logged in or guest
     let cart = await getCart(userId, guestId);
+
+    const existing = cart?.products.find(item => String(item.productId) === productId);
+    if ((existing?.quantity || 0) + quantity > product.countInStock) {
+      return res.status(409).json({ message: "Insufficient stock" });
+    }
 
     // If the cart exists, update it
     if (cart) {
@@ -47,7 +73,7 @@ router.post("/", async (req, res) => {
         cart.products.push({
           productId,
           name: product.name,
-          image: product.images[0].url,
+          image: product.images[0]?.url || "/logo.jpg",
           price: product.price,
           quantity,
         });
@@ -74,7 +100,7 @@ router.post("/", async (req, res) => {
           {
             productId,
             name: product.name,
-            image: product.images[0].url,
+            image: product.images[0]?.url || "/logo.jpg",
             price: product.price,
             quantity,
           },
@@ -109,7 +135,11 @@ router.put("/", async (req, res) => {
 
     if (productIndex > -1) {
       if (quantity > 0) {
-        cart.products[productIndex].quantity = parseInt(quantity);
+        const product = await Product.findById(productId);
+        if (!Number.isSafeInteger(quantity) || !product || quantity > product.countInStock) {
+          return res.status(409).json({ message: "Requested quantity unavailable" });
+        }
+        cart.products[productIndex].quantity = quantity;
       } else {
         // If quantity is 0 or less, remove the product
         cart.products.splice(productIndex, 1);
@@ -173,7 +203,7 @@ router.delete("/", async (req, res) => {
 // @access Public
 router.get("/", async (req, res) => {
   const userId = req.query.userId || req.query.userid;
-  const guestId = req.query.guestId || req.query.guestid;
+  const guestId = req.query.guestId;
 
   try {
     const cart = await getCart(userId, guestId);
@@ -193,6 +223,9 @@ router.get("/", async (req, res) => {
 // @access Private
 router.post("/merge", protect, async (req, res) => {
   const { guestId } = req.body;
+  if (typeof guestId !== "string" || !guestId) {
+    return res.status(400).json({ message: "Missing guest ID" });
+  }
 
   try {
     const guestCart = await Cart.findOne({ guestId });
@@ -200,7 +233,7 @@ router.post("/merge", protect, async (req, res) => {
 
     if (guestCart) {
       if (guestCart.products.length === 0) {
-        return res.status(400).json({ message: "Guest cart is empty" });
+        return res.json(userCart || { products: [], totalPrice: 0 });
       }
 
       if (userCart) {
@@ -245,7 +278,7 @@ router.post("/merge", protect, async (req, res) => {
         // Guest cart has already been merged, return user cart
         return res.status(200).json(userCart);
       }
-      res.status(404).json({ message: "Guest cart not found" });
+      res.json({ products: [], totalPrice: 0 });
     }
   } catch (error) {
     console.error(error);

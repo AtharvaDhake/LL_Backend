@@ -9,7 +9,7 @@ const router = express.Router();
 // @access Private/Admin
 router.get("/", protect, admin, async (req, res) => {
   try {
-    const users = await User.find({});
+    const users = await User.find({}).select("-password");
     res.json(users);
   } catch (error) {
     console.error(error);
@@ -37,7 +37,7 @@ router.post("/", protect, admin, async (req, res) => {
     });
 
     await user.save();
-    res.status(201).json({ message: "User created successfully", user });
+    res.status(201).json({ message: "User created successfully", user: { ...user.toObject(), password: undefined } });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Server Error" });
@@ -57,7 +57,7 @@ router.put("/:id", protect, admin, async (req, res) => {
     }
 
     const updatedUser = await user.save();
-    res.json({ message: "User updated successfully", user: updatedUser });
+    res.json({ message: "User updated successfully", user: { ...updatedUser.toObject(), password: undefined } });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Server Error" });

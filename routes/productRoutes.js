@@ -25,17 +25,18 @@ router.get("/", async (req, res) => {
 
     const query = {};
 
-    // Search by name and description (case-insensitive)
-    if (search) {
-      query.$or = [
-        { name: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
-      ];
-    }
-
     const escapeRegex = (text) => {
       return text.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
     };
+
+    if (typeof search === "string" && search.trim()) {
+      const term = escapeRegex(search.trim());
+      query.$or = [
+        { name: { $regex: term, $options: "i" } },
+        { description: { $regex: term, $options: "i" } },
+        { productCode: { $regex: escapeRegex(search.replace(/\s/g, "")), $options: "i" } },
+      ];
+    }
 
     // Filter Logic:
     // 1. Across different categories (e.g., Skill AND Age), we use AND logic.

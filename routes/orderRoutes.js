@@ -25,7 +25,11 @@ router.get("/my-orders", protect, async (req, res) => {
 // @access Private
 router.get("/:id", protect, async (req, res) => {
   try {
-    const order = await Order.findById(req.params.id).populate(
+    if (!/^[0-9a-f]{24}$/i.test(req.params.id)) return res.status(404).json({ message: "Order not found" });
+    const order = await Order.findOne({
+      _id: req.params.id,
+      ...(req.user.role === "admin" ? {} : { user: req.user._id }),
+    }).populate(
       "user",
       "name email"
     );

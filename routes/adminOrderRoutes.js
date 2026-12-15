@@ -25,10 +25,16 @@ router.put("/:id", protect, admin, async (req, res) => {
     const order = await Order.findById(req.params.id);
     if (order) {
       order.status = req.body.status || order.status;
-      order.isDelivered =
-        req.body.status === "Delivered" ? true : order.isDelivered;
-      order.deliveredAt =
-        req.body.status === "Delivered" ? Date.now() : order.deliveredAt;
+      order.isDelivered = order.status === "Delivered";
+      order.deliveredAt = order.isDelivered ? (order.deliveredAt || Date.now()) : undefined;
+      if (req.body.collected === true && !order.isPaid) {
+        if (!order.isDelivered || order.paymentMethod !== "COD") {
+          return res.status(400).json({ message: "Confirm delivery before recording collection." });
+        }
+        order.isPaid = true;
+        order.paidAt = Date.now();
+        order.paymentStatus = "paid";
+      }
 
       const updatedOrder = await order.save();
       res.json(updatedOrder);

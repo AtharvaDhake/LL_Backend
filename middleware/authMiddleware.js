@@ -14,6 +14,7 @@ const protect = async (req, res, next) => {
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
       req.user = await User.findById(decoded.user.id).select("-password"); // Exclude password
+      if (!req.user) return res.status(401).json({ message: "Please sign in again" });
       next();
     } catch (error) {
       console.error("Token verification failed:", error);
